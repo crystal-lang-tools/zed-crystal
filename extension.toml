@@ -25,3 +25,7 @@ name = "ameba-ls"
 [language_servers.liger]
 language = "Crystal"
 name = "liger"
+
+[language_servers.microlite]
+languages = ["Crystal", "ECR"]
+name = "microlite"
