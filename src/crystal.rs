@@ -60,7 +60,17 @@ impl CrystalExtension {
             _ => name.to_owned(),
         };
         let cache = format!("{name}/{target}");
-        let dir = install_release(id, target, &cache, &executable)?;
+        let installed = installed_releases(&cache, &executable);
+        let dir = match install_release(id, target, &cache, &executable) {
+            Ok(dir) => {
+                // Keep one previous release alongside the current one.
+                for old in installed.iter().filter(|old| **old != dir).skip(1) {
+                    let _ = fs::remove_dir_all(old);
+                }
+                dir
+            }
+            Err(error) => installed.into_iter().next().ok_or(error)?,
+        };
         let command = format!("{dir}/{executable}");
         self.downloaded.insert(name.to_owned(), command.clone());
         Ok(command)
@@ -92,6 +102,26 @@ fn asset_name(server: &str, target: &str) -> String {
 
 fn version(tag: &str) -> Option<semver::Version> {
     tag.strip_prefix('v').unwrap_or(tag).parse().ok()
+}
+
+fn installed_releases(cache: &str, executable: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return Vec::new();
+    };
+    let mut releases: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let version = version(name.strip_prefix("release-")?)?;
+            entry
+                .path()
+                .join(executable)
+                .is_file()
+                .then(|| (version, format!("{cache}/{name}")))
+        })
+        .collect();
+    releases.sort_unstable_by(|a, b| b.cmp(a));
+    releases.into_iter().map(|(_, path)| path).collect()
 }
 
 fn install_release(
