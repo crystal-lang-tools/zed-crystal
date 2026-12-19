@@ -19,11 +19,11 @@ impl zed::Extension for CrystalExtension {
     ) -> Result<zed::Command> {
         let name = id.as_ref();
         let command = match name {
-            "microlite" => match worktree.which(name) {
+            "microlite" | "ameba-ls" => match worktree.which(name) {
                 Some(path) => path,
                 None => self.downloaded_command(id)?,
             },
-            "crystalline" | "liger" | "ameba-ls" => worktree
+            "crystalline" | "liger" => worktree
                 .which(name)
                 .ok_or_else(|| format!("Please install {name} on $PATH."))?,
             _ => return Err("Unsupported language server".into()),
@@ -83,6 +83,11 @@ fn release_target(name: &str, os: zed::Os, arch: zed::Architecture) -> Option<&'
         Os::{Linux, Mac, Windows},
     };
     Some(match (name, os, arch) {
+        ("ameba-ls", Mac, Aarch64) => "darwin-aarch64",
+        ("ameba-ls", Mac, X8664) => "darwin-x86_64",
+        ("ameba-ls", Linux, Aarch64) => "linux-musl-aarch64",
+        ("ameba-ls", Linux, X8664) => "linux-musl-x86_64",
+        ("ameba-ls", Windows, X8664) => "windows-msvc-x86_64",
         ("microlite", Mac, Aarch64) => "aarch64-apple-darwin",
         ("microlite", Linux, Aarch64) => "aarch64-unknown-linux-gnu",
         ("microlite", Linux, X8664) => "x86_64-unknown-linux-gnu",
@@ -91,13 +96,18 @@ fn release_target(name: &str, os: zed::Os, arch: zed::Architecture) -> Option<&'
     })
 }
 
-fn asset_name(server: &str, target: &str) -> String {
+fn asset_name(server: &str, tag: &str, target: &str) -> String {
     let suffix = if target.contains("windows") {
         "zip"
     } else {
         "tar.gz"
     };
-    format!("{server}-{target}.{suffix}")
+    if server == "ameba-ls" {
+        let version = tag.strip_prefix('v').unwrap_or(tag);
+        format!("ameba-ls-{version}-{target}.{suffix}")
+    } else {
+        format!("{server}-{target}.{suffix}")
+    }
 }
 
 fn version(tag: &str) -> Option<semver::Version> {
@@ -135,7 +145,11 @@ fn install_release(
         &LanguageServerInstallationStatus::CheckingForUpdate,
     );
     let release = zed::latest_github_release(
-        "nobodywasishere/microlite",
+        match id.as_ref() {
+            "ameba-ls" => "crystal-ameba/ameba-ls",
+            "microlite" => "nobodywasishere/microlite",
+            _ => return Err("Unsupported language server".into()),
+        },
         zed::GithubReleaseOptions {
             require_assets: true,
             pre_release: false,
@@ -150,7 +164,7 @@ fn install_release(
         return Ok(dir);
     }
 
-    let name = asset_name(id.as_ref(), target);
+    let name = asset_name(id.as_ref(), &tag, target);
     let kind = if name.ends_with(".zip") {
         zed::DownloadedFileType::Zip
     } else {
@@ -214,14 +228,25 @@ mod tests {
     #[test]
     fn published_assets() {
         for (os, arch, expected) in [
+            (Mac, Aarch64, "ameba-ls-0.2.0-darwin-aarch64.tar.gz"),
+            (Mac, X8664, "ameba-ls-0.2.0-darwin-x86_64.tar.gz"),
+            (Linux, Aarch64, "ameba-ls-0.2.0-linux-musl-aarch64.tar.gz"),
+            (Linux, X8664, "ameba-ls-0.2.0-linux-musl-x86_64.tar.gz"),
+            (Windows, X8664, "ameba-ls-0.2.0-windows-msvc-x86_64.zip"),
+        ] {
+            let target = release_target("ameba-ls", os, arch).unwrap();
+            assert_eq!(asset_name("ameba-ls", "v0.2.0", target), expected);
+        }
+        for (os, arch, expected) in [
             (Mac, Aarch64, "microlite-aarch64-apple-darwin.tar.gz"),
             (Linux, Aarch64, "microlite-aarch64-unknown-linux-gnu.tar.gz"),
             (Linux, X8664, "microlite-x86_64-unknown-linux-gnu.tar.gz"),
             (Windows, X8664, "microlite-x86_64-pc-windows-msvc.zip"),
         ] {
             let target = release_target("microlite", os, arch).unwrap();
-            assert_eq!(asset_name("microlite", target), expected);
+            assert_eq!(asset_name("microlite", "v0.42.3", target), expected);
         }
         assert_eq!(release_target("microlite", Mac, X8664), None);
+        assert_eq!(release_target("ameba-ls", Windows, Aarch64), None);
     }
 }
