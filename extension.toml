@@ -18,11 +18,16 @@ repository = "https://github.com/crystal-lang-tools/tree-sitter-ecr"
 languages = ["Crystal"]
 name = "crystalline"
 
-[language_servers.ameba-ls]
-languages = ["Crystal", "ECR"]
-name = "ameba-ls"
-
 [language_servers.liger]
 languages = ["Crystal"]
 name = "liger"
 opt_in_languages = ["Crystal"]
+
+[language_servers.microlite]
+languages = ["Crystal", "ECR"]
+name = "microlite"
+opt_in_languages = ["Crystal", "ECR"]
+
+[language_servers.ameba-ls]
+languages = ["Crystal", "ECR"]
+name = "ameba-ls"

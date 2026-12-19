@@ -14,14 +14,20 @@ impl zed::Extension for CrystalExtension {
     ) -> Result<zed::Command> {
         let name = id.as_ref();
         let command = match name {
-            "crystalline" | "liger" | "ameba-ls" => worktree
+            "microlite" | "crystalline" | "liger" | "ameba-ls" => worktree
                 .which(name)
                 .ok_or_else(|| format!("Please install {name} on $PATH."))?,
             _ => return Err("Unsupported language server".into()),
         };
+        let args = if name == "microlite" {
+            vec!["--stdio".into()]
+        } else {
+            vec![]
+        };
+
         Ok(zed::Command {
             command,
-            args: vec![],
+            args,
             env: Default::default(),
         })
     }
