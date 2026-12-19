@@ -15,13 +15,14 @@ commit = "7cbfc5d1ced8572e8702174c86b20dd29a675da5"
 repository = "https://github.com/crystal-lang-tools/tree-sitter-ecr"
 
 [language_servers.crystalline]
-language = "Crystal"
+languages = ["Crystal"]
 name = "crystalline"
 
 [language_servers.ameba-ls]
-language = "Crystal"
+languages = ["Crystal"]
 name = "ameba-ls"
 
 [language_servers.liger]
-language = "Crystal"
+languages = ["Crystal"]
 name = "liger"
+opt_in_languages = ["Crystal"]
