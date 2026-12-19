@@ -1,10 +1,15 @@
-use zed_extension_api::{self as zed, LanguageServerId, Result};
+use std::{collections::HashMap, fs, io::ErrorKind, path::Path};
 
-struct CrystalExtension;
+use zed_extension_api::{self as zed, LanguageServerId, LanguageServerInstallationStatus, Result};
+
+#[derive(Default)]
+struct CrystalExtension {
+    downloaded: HashMap<String, String>,
+}
 
 impl zed::Extension for CrystalExtension {
     fn new() -> Self {
-        Self
+        Self::default()
     }
 
     fn language_server_command(
@@ -14,7 +19,11 @@ impl zed::Extension for CrystalExtension {
     ) -> Result<zed::Command> {
         let name = id.as_ref();
         let command = match name {
-            "microlite" | "crystalline" | "liger" | "ameba-ls" => worktree
+            "microlite" => match worktree.which(name) {
+                Some(path) => path,
+                None => self.downloaded_command(id)?,
+            },
+            "crystalline" | "liger" | "ameba-ls" => worktree
                 .which(name)
                 .ok_or_else(|| format!("Please install {name} on $PATH."))?,
             _ => return Err("Unsupported language server".into()),
@@ -33,4 +42,156 @@ impl zed::Extension for CrystalExtension {
     }
 }
 
+impl CrystalExtension {
+    fn downloaded_command(&mut self, id: &LanguageServerId) -> Result<String> {
+        let name = id.as_ref();
+        if let Some(command) = self.downloaded.get(name) {
+            if Path::new(command).is_file() {
+                return Ok(command.clone());
+            }
+        }
+
+        let (os, arch) = zed::current_platform();
+        let target = release_target(name, os, arch).ok_or_else(|| {
+            format!("No prebuilt {name} for this platform. Install {name} on $PATH.")
+        })?;
+        let executable = match os {
+            zed::Os::Windows => format!("{name}.exe"),
+            _ => name.to_owned(),
+        };
+        let cache = format!("{name}/{target}");
+        let dir = install_release(id, target, &cache, &executable)?;
+        let command = format!("{dir}/{executable}");
+        self.downloaded.insert(name.to_owned(), command.clone());
+        Ok(command)
+    }
+}
+
+fn release_target(name: &str, os: zed::Os, arch: zed::Architecture) -> Option<&'static str> {
+    use zed::{
+        Architecture::{Aarch64, X8664},
+        Os::{Linux, Mac, Windows},
+    };
+    Some(match (name, os, arch) {
+        ("microlite", Mac, Aarch64) => "aarch64-apple-darwin",
+        ("microlite", Linux, Aarch64) => "aarch64-unknown-linux-gnu",
+        ("microlite", Linux, X8664) => "x86_64-unknown-linux-gnu",
+        ("microlite", Windows, X8664) => "x86_64-pc-windows-msvc",
+        _ => return None,
+    })
+}
+
+fn asset_name(server: &str, target: &str) -> String {
+    let suffix = if target.contains("windows") {
+        "zip"
+    } else {
+        "tar.gz"
+    };
+    format!("{server}-{target}.{suffix}")
+}
+
+fn version(tag: &str) -> Option<semver::Version> {
+    tag.strip_prefix('v').unwrap_or(tag).parse().ok()
+}
+
+fn install_release(
+    id: &LanguageServerId,
+    target: &str,
+    cache: &str,
+    executable: &str,
+) -> Result<String> {
+    zed::set_language_server_installation_status(
+        id,
+        &LanguageServerInstallationStatus::CheckingForUpdate,
+    );
+    let release = zed::latest_github_release(
+        "nobodywasishere/microlite",
+        zed::GithubReleaseOptions {
+            require_assets: true,
+            pre_release: false,
+        },
+    )
+    .map_err(|error| format!("Could not check for a {id} release: {error}."))?;
+
+    let tag = release.version;
+    version(&tag).ok_or_else(|| format!("Invalid {id} version: {tag}"))?;
+    let dir = format!("{cache}/release-{tag}");
+    if Path::new(&dir).join(executable).is_file() {
+        return Ok(dir);
+    }
+
+    let name = asset_name(id.as_ref(), target);
+    let kind = if name.ends_with(".zip") {
+        zed::DownloadedFileType::Zip
+    } else {
+        zed::DownloadedFileType::GzipTar
+    };
+    let asset = release
+        .assets
+        .iter()
+        .find(|asset| asset.name == name)
+        .ok_or_else(|| format!("{id} {tag} does not include {name}"))?;
+
+    zed::set_language_server_installation_status(
+        id,
+        &LanguageServerInstallationStatus::Downloading,
+    );
+    println!("{id} was not found on PATH. Downloading {id} {tag}.");
+    let staging = create_staging_dir(cache)?;
+    let binary = format!("{staging}/{executable}");
+    let result = zed::download_file(&asset.download_url, &staging, kind)
+        .and_then(|_| {
+            if !Path::new(&binary).is_file() {
+                return Err(format!("Missing {executable}"));
+            }
+            zed::make_file_executable(&binary)
+        })
+        .and_then(|_| fs::rename(&staging, &dir).map_err(|e| e.to_string()));
+    if let Err(error) = result {
+        let _ = fs::remove_dir_all(&staging);
+        // Another Zed instance may have installed the same release.
+        if !Path::new(&dir).join(executable).is_file() {
+            return Err(format!("Could not install {name}: {error}"));
+        }
+    }
+    Ok(dir)
+}
+
+fn create_staging_dir(cache_dir: &str) -> Result<String> {
+    fs::create_dir_all(cache_dir)
+        .map_err(|error| format!("Could not create cache {cache_dir}: {error}."))?;
+    let mut index = 0;
+    loop {
+        let directory = format!("{cache_dir}/.download-{index}");
+        match fs::create_dir(&directory) {
+            Ok(()) => return Ok(directory),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => index += 1,
+            Err(error) => return Err(format!("Could not stage download in {cache_dir}: {error}.")),
+        }
+    }
+}
+
 zed::register_extension!(CrystalExtension);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zed::{
+        Architecture::{Aarch64, X8664},
+        Os::{Linux, Mac, Windows},
+    };
+
+    #[test]
+    fn published_assets() {
+        for (os, arch, expected) in [
+            (Mac, Aarch64, "microlite-aarch64-apple-darwin.tar.gz"),
+            (Linux, Aarch64, "microlite-aarch64-unknown-linux-gnu.tar.gz"),
+            (Linux, X8664, "microlite-x86_64-unknown-linux-gnu.tar.gz"),
+            (Windows, X8664, "microlite-x86_64-pc-windows-msvc.zip"),
+        ] {
+            let target = release_target("microlite", os, arch).unwrap();
+            assert_eq!(asset_name("microlite", target), expected);
+        }
+        assert_eq!(release_target("microlite", Mac, X8664), None);
+    }
+}

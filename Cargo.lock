@@ -314,6 +314,7 @@ dependencies = [
 name = "zed_crystal"
 version = "0.0.8"
 dependencies = [
+ "semver",
  "zed_extension_api",
 ]
 
