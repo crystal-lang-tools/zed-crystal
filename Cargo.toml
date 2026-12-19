@@ -9,4 +9,5 @@ crate-type = ["cdylib"]
 path = "src/crystal.rs"
 
 [dependencies]
+semver = "1"
 zed_extension_api = "0.1.0"
