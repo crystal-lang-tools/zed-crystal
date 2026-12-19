@@ -190,7 +190,10 @@ fn install_release(
             }
             zed::make_file_executable(&binary)
         })
-        .and_then(|_| fs::rename(&staging, &dir).map_err(|e| e.to_string()));
+        .and_then(|_| {
+            publish_release(Path::new(&staging), Path::new(&dir), executable)
+                .map_err(|e| e.to_string())
+        });
     if let Err(error) = result {
         let _ = fs::remove_dir_all(&staging);
         // Another Zed instance may have installed the same release.
@@ -199,6 +202,16 @@ fn install_release(
         }
     }
     Ok(dir)
+}
+
+fn publish_release(staging: &Path, dir: &Path, executable: &str) -> std::io::Result<()> {
+    // A previous install may still contain debug files but no executable.
+    if dir.is_dir() && !dir.join(executable).exists() {
+        fs::rename(staging.join(executable), dir.join(executable))?;
+        let _ = fs::remove_dir_all(staging);
+        return Ok(());
+    }
+    fs::rename(staging, dir)
 }
 
 fn create_staging_dir(cache_dir: &str) -> Result<String> {
@@ -224,6 +237,22 @@ mod tests {
         Architecture::{Aarch64, X8664},
         Os::{Linux, Mac, Windows},
     };
+
+    #[test]
+    fn repairs_incomplete_release() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("zed-crystal-test-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let dir = root.join("release-v0.2.0");
+        let staging = root.join(".download-0");
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("LICENSE"), "license")?;
+        fs::create_dir(&staging)?;
+        fs::write(staging.join("ameba-ls"), "binary")?;
+        publish_release(&staging, &dir, "ameba-ls")?;
+        assert_eq!(fs::read_to_string(dir.join("ameba-ls"))?, "binary");
+        assert!(!staging.exists());
+        fs::remove_dir_all(root)
+    }
 
     #[test]
     fn published_assets() {
