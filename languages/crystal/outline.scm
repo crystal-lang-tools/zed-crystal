@@ -8,18 +8,40 @@
     "struct" @context
     name: (_) @name) @item
 
-(method_def
-    "def" @context
-    ((_) @context
-    "." @context)?
-    name: (_) @name) @item
-
-(abstract_method_def
-    "abstract" @context
-    "def" @context
-    ((_) @context
-    "." @context)?
-    name: (_) @name) @item
+; A visibility modifier wraps the definition. Capture it alongside the method.
+; Use extra context for parameters so breadcrumbs stay short.
+(_
+    visibility: (_)? @context
+    .
+    (_
+        "abstract"? @context
+        "def" @context
+        ((_) @context
+        "." @context)?
+        name: (_) @name
+        ("(" @context.extra
+         params: (param_list
+            [
+                (comment)
+                (param !type name: (_) @context.extra)
+                (splat_param !type "*" @context.extra)
+                (double_splat_param !type "**" @context.extra)
+                (block_param !type "&" @context.extra)
+                ; Zed truncates each capture at a newline. Capture generic
+                ; arguments separately to preserve multiline signatures.
+                (_
+                    ["*" "**" "&"]? @context.extra
+                    type: [
+                        (_ !params) @context.extra
+                        (generic_instance_type
+                            (constant) @context.extra
+                            "(" @context.extra
+                            params: (param_list _+ @context.extra)
+                            ")" @context.extra)
+                    ])
+                "," @context.extra
+            ]+)
+         ")" @context.extra)?) @item)
 
 (fun_def
 	"fun" @context
