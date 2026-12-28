@@ -7,7 +7,7 @@ schema_version = 1
 version = "0.0.9"
 
 [grammars.crystal]
-commit = "2af0dc12e65b98ea4c9737f645776277ef8d8f55"
+commit = "cf69a6504a82fecc55ee1680983744a94a9edfaa"
 repository = "https://github.com/crystal-lang-tools/tree-sitter-crystal"
 
 [grammars.ecr]
