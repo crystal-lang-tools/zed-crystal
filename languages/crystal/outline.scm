@@ -23,14 +23,17 @@
          params: (param_list
             [
                 (comment)
-                (param !type name: (_) @context.extra)
-                (splat_param !type "*" @context.extra)
-                (double_splat_param !type "**" @context.extra)
-                (block_param !type "&" @context.extra)
+                (param !type) @context.extra
+                (splat_param !type) @context.extra
+                (double_splat_param !type) @context.extra
+                (block_param) @context.extra
                 ; Zed truncates each capture at a newline. Capture generic
                 ; arguments separately to preserve multiline signatures.
                 (_
-                    ["*" "**" "&"]? @context.extra
+                    ["*" "**"]? @context.extra
+                    extern_name: (_)? @context.extra
+                    name: (_) @context.extra
+                    ":" @context.extra
                     type: [
                         (_ !params) @context.extra
                         (generic_instance_type
@@ -38,7 +41,8 @@
                             "(" @context.extra
                             params: (param_list _+ @context.extra)
                             ")" @context.extra)
-                    ])
+                    ]
+                    ("=" @context.extra default: (_) @context.extra)?)
                 "," @context.extra
             ]+)
          ")" @context.extra)?) @item)
