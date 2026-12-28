@@ -99,7 +99,17 @@ With `path` set, the extension doesn't look on `$PATH` or download a release.
 
 ## Formatting
 
-To format Crystal files with `crystal tool format`, add the following to your Zed settings. This works even if you’ve disabled language servers.
+If formatting on save unexpectedly changes or removes code, turn off automatic formatting for Crystal in Zed’s settings **before undoing the edit**. Otherwise, autosave on focus change can format the restored code again when you switch to Settings. Completion and navigation stay available.
+
+```json
+{
+  "languages": {
+    "Crystal": { "format_on_save": "off" }
+  }
+}
+```
+
+To use the Crystal compiler’s formatter instead of the language server’s formatter, configure Zed to run `crystal tool format` as shown below. Try **Format Document** and review the result before removing the `format_on_save` override. This formatter also works with language servers disabled.
 
 ```json
 {
