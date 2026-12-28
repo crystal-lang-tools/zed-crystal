@@ -252,6 +252,14 @@
 
 ; function calls
 (call
+  .
+  method: (_) @function)
+
+; In injected macro bodies, recovery can put an ERROR for {{ between
+; the dot and an interpolated variable. Allow comments but no other intervening nodes.
+(call
+  receiver: (_)
+  . (comment)* .
   method: (_) @function)
 
 (implicit_object_call
