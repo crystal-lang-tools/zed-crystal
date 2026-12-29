@@ -6,7 +6,7 @@ This extension adds syntax highlighting for Crystal and ECR using [tree-sitter-c
 
 ## Language servers
 
-By default, Zed runs Crystalline for Crystal and ameba-ls for linting Crystal and ECR. Install Crystalline on `$PATH`. The ameba-ls package includes Ameba.
+Zed uses Microlite for language features and ameba-ls for linting by default in both Crystal and ECR. The extension looks for both executables on `$PATH` and downloads missing ones on supported platforms. The ameba-ls package includes Ameba.
 
 | Server ID | Languages | Command | Automatic downloads |
 | --- | --- | --- | --- |
@@ -25,15 +25,17 @@ Opal was previously called clear-ls. Choose `clear-ls` if you still use that exe
 
 ### Choose language servers
 
-Use a version of Zed that supports `opt_in_languages`. Set `language_servers` in Zed’s `settings.json` for each language you want to change. Each list replaces the defaults for that language. Include `ameba-ls` to keep linting enabled.
+Set `language_servers` in Zed’s `settings.json` for each language you want to change. Each list replaces the defaults for that language. Include `ameba-ls` to keep linting enabled.
 
-For example, to use Liger for Crystal and keep the default ECR settings, install Liger on `$PATH` and add the following configuration.
+Older versions of Zed ignore `opt_in_languages` and can request every registered server. On those versions, set explicit lists for both languages to avoid extra startup attempts. Use `["microlite", "ameba-ls"]` for both Crystal and ECR to match the defaults above.
+
+To keep using Crystalline in place of Microlite, install `crystalline` on `$PATH` and use the following settings. This keeps linting enabled and leaves ECR unchanged. Omit `"..."` so Zed runs only the servers listed here.
 
 ```json
 {
   "languages": {
     "Crystal": {
-      "language_servers": ["liger", "ameba-ls"]
+      "language_servers": ["crystalline", "ameba-ls"]
     }
   }
 }
@@ -62,24 +64,12 @@ Marmennill and Opal can invoke the Crystal compiler, which can execute project c
 
 [Microlite](https://github.com/nobodywasishere/microlite) is an experimental language server that analyzes your code as you type, even without a Crystal compiler installed.
 
-Microlite is opt-in for both Crystal and ECR. To try it, merge this example into your Zed settings. Omit either language to leave its settings unchanged.
-
-```json
-{
-  "languages": {
-    "Crystal": { "language_servers": ["microlite"] },
-    "ECR": { "language_servers": ["microlite"] }
-  }
-}
-```
-
 To show inlay hints in Crystal files and display partially known types as `String | _` instead of `~String`, use these settings.
 
 ```json
 {
   "languages": {
     "Crystal": {
-      "language_servers": ["microlite"],
       "inlay_hints": { "enabled": true }
     }
   },
