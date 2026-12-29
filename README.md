@@ -6,11 +6,28 @@ This extension adds syntax highlighting for Crystal and ECR using [tree-sitter-c
 
 ## Language servers
 
-Zed uses [Crystalline](https://github.com/elbywan/crystalline) by default for Crystal and [ameba-ls](https://github.com/crystal-ameba/ameba-ls) for linting Crystal and ECR. Install Crystalline on `$PATH`. If Zed can’t find `ameba-ls` on `$PATH`, the extension downloads it on macOS and Linux (x64 and arm64) or Windows (x64). It includes Ameba.
+By default, Zed runs Crystalline for Crystal and ameba-ls for linting Crystal and ECR. Install Crystalline on `$PATH`. The ameba-ls package includes Ameba.
 
-For both ameba-ls and Microlite, the extension checks for the latest stable release the first time it needs a managed copy in each session. If you’re offline, it can reuse a cached release. The extension leaves manually installed binaries alone.
+| Server ID | Languages | Command | Automatic downloads |
+| --- | --- | --- | --- |
+| [`ameba-ls`](https://github.com/crystal-ameba/ameba-ls) | Crystal, ECR | `ameba-ls` | macOS and Linux (arm64, x64), Windows x64 |
+| `clear-ls` | Crystal | `clear-ls lsp` | None |
+| [`crystalline`](https://github.com/elbywan/crystalline) | Crystal | `crystalline` | None |
+| [`crystalino`](https://github.com/renich/crystalino) | Crystal | `crystalino --stdio` | None |
+| [`liger`](https://github.com/navid-m/liger) | Crystal | `liger` | None |
+| [`marmennill`](https://github.com/marmenlind/marmennill) | Crystal | `marmennill --stdio` | Apple silicon, Linux x64, Windows x64 |
+| [`microlite`](https://github.com/nobodywasishere/microlite) | Crystal, ECR | `microlite --stdio` | Apple silicon, Linux (arm64, x64), Windows x64 |
+| [`opal`](https://github.com/TunkShif/opal-ls) | Crystal | `opal lsp` | Apple silicon, Linux (arm64, x64) |
 
-To choose your own servers, set `language_servers` for each language in Zed’s `settings.json`. For example, install [Liger](https://github.com/navid-m/liger) on `$PATH`, then use this configuration to run it alongside ameba-ls.
+The extension prefers executables on `$PATH`. If your platform has no automatic download, install the server there yourself. Otherwise, the first time the extension needs a managed copy in a session, it checks for the latest stable release. It can reuse a cached release offline.
+
+Opal was previously called clear-ls. Choose `clear-ls` if you still use that executable.
+
+### Choose language servers
+
+Use a version of Zed that supports `opt_in_languages`. Set `language_servers` in Zed’s `settings.json` for each language you want to change. Each list replaces the defaults for that language. Include `ameba-ls` to keep linting enabled.
+
+For example, to use Liger for Crystal and keep the default ECR settings, install Liger on `$PATH` and add the following configuration.
 
 ```json
 {
@@ -22,9 +39,26 @@ To choose your own servers, set `language_servers` for each language in Zed’s 
 }
 ```
 
-Use a recent version of Zed that supports `opt_in_languages`.
+### Server settings
 
-### Microlite
+#### Marmennill, Opal, clear-ls and Crystalino
+
+For these four servers, also set `lsp.<server ID>.binary.arguments` in your Zed user settings. This prevents older Zed versions from downloading or launching them just because they are registered. Use `["lsp"]` for Opal and clear-ls, or `["--stdio"]` for Marmennill and Crystalino.
+
+Marmennill and Opal can invoke the Crystal compiler, which can execute project code during macro expansion. Only enable compilation in trusted projects. This example selects Marmennill with compilation disabled.
+
+```json
+{
+  "languages": {
+    "Crystal": { "language_servers": ["marmennill", "ameba-ls"] }
+  },
+  "lsp": {
+    "marmennill": { "binary": { "arguments": ["--stdio", "--no-compile"] } }
+  }
+}
+```
+
+#### Microlite
 
 [Microlite](https://github.com/nobodywasishere/microlite) is an experimental language server that analyzes your code as you type, even without a Crystal compiler installed.
 
@@ -38,10 +72,6 @@ Microlite is opt-in for both Crystal and ECR. To try it, merge this example into
   }
 }
 ```
-
-This replaces the default servers for each language. If you use ameba-ls for linting, list it alongside Microlite with `["microlite", "ameba-ls"]`.
-
-The extension looks for `microlite` on `$PATH` and runs it with `--stdio`. If it can't find the executable, it downloads the latest release on Apple silicon Macs, Linux (x64 and arm64), and Windows (x64).
 
 To show inlay hints in Crystal files and display partially known types as `String | _` instead of `~String`, use these settings.
 
@@ -65,7 +95,7 @@ Restart the language server after changing initialization options.
 
 Microlite interprets many macros, including `read_file` and standard ECR templates, without a compiler. For [compiler reflection and external generators](https://github.com/nobodywasishere/microlite/blob/main/docs/reference.md#optional-compiler-reflection), set `lsp.microlite.binary.arguments` to `["--stdio", "--macros"]` in the project’s `.zed/settings.json`. **Only enable this in trusted projects** because it can execute project code.
 
-#### Project entrypoints
+##### Project entrypoints
 
 If your project has a specific entrypoint, set it in `.microlite.json` at the project root so Microlite knows which file to start from when following `require` statements.
 
@@ -81,9 +111,9 @@ If your project has a specific entrypoint, set it in `.microlite.json` at the pr
 
 This example selects `worker`. Without `activeEntrypoint`, Microlite uses the first entry in the list. If you only have one entrypoint, you can omit `activeEntrypoint` and the second entry. Restart the language server after editing `.microlite.json`.
 
-#### Custom builds
+### Custom executables
 
-To specify a Microlite executable, set `binary.path` in your Zed user settings:
+Set `binary.path` under the server ID in your Zed user settings. For example, to use a local build of Microlite, specify its path and startup arguments.
 
 ```json
 {
