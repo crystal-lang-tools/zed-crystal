@@ -28,6 +28,26 @@ languages = ["Crystal", "ECR"]
 name = "microlite"
 opt_in_languages = ["Crystal", "ECR"]
 
+[language_servers.marmennill]
+languages = ["Crystal"]
+name = "marmennill"
+opt_in_languages = ["Crystal"]
+
+[language_servers.opal]
+languages = ["Crystal"]
+name = "opal"
+opt_in_languages = ["Crystal"]
+
+[language_servers.clear-ls]
+languages = ["Crystal"]
+name = "clear-ls"
+opt_in_languages = ["Crystal"]
+
+[language_servers.crystalino]
+languages = ["Crystal"]
+name = "crystalino"
+opt_in_languages = ["Crystal"]
+
 [language_servers.ameba-ls]
 languages = ["Crystal", "ECR"]
 name = "ameba-ls"

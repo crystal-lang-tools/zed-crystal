@@ -17,36 +17,51 @@ impl zed::Extension for CrystalExtension {
         id: &LanguageServerId,
         worktree: &zed::Worktree,
     ) -> Result<zed::Command> {
-        let name = id.as_ref();
-        let command = match name {
-            "microlite" | "ameba-ls" => match worktree.which(name) {
-                Some(path) => path,
-                None => self.downloaded_command(id)?,
+        resolve_command(
+            id.as_ref(),
+            || {
+                let settings = zed::settings::LspSettings::for_worktree(id.as_ref(), worktree)?;
+                Ok(settings.binary.and_then(|binary| binary.arguments))
             },
-            "crystalline" | "liger" => worktree
-                .which(name)
-                .ok_or_else(|| format!("Please install {name} on $PATH."))?,
-            _ => return Err("Unsupported language server".into()),
-        };
-        let args = if name == "microlite" {
-            vec!["--stdio".into()]
-        } else {
-            vec![]
-        };
-
-        Ok(zed::Command {
-            command,
-            args,
-            env: Default::default(),
-        })
+            |name| worktree.which(name),
+            || self.downloaded_command(id),
+        )
     }
+}
+
+fn resolve_command(
+    name: &str,
+    configured_args: impl FnOnce() -> Result<Option<Vec<String>>>,
+    which: impl Fn(&str) -> Option<String>,
+    download: impl FnOnce() -> Result<String>,
+) -> Result<zed::Command> {
+    let args = match name {
+        "microlite" => vec!["--stdio".into()],
+        // Older Zed versions request every registered server, ignoring opt_in_languages.
+        // Require explicit arguments before looking up or downloading these servers.
+        "marmennill" | "opal" | "clear-ls" | "crystalino" => configured_args()?
+            .filter(|args| !args.is_empty())
+            .ok_or_else(|| format!("Set lsp.{name}.binary.arguments to enable {name}."))?,
+        "crystalline" | "liger" | "ameba-ls" => vec![],
+        _ => return Err("Unsupported language server".into()),
+    };
+    let command = match which(name) {
+        Some(path) => path,
+        None if matches!(name, "microlite" | "ameba-ls" | "marmennill" | "opal") => download()?,
+        None => return Err(format!("Please install {name} on $PATH.")),
+    };
+    Ok(zed::Command {
+        command,
+        args,
+        env: Default::default(),
+    })
 }
 
 impl CrystalExtension {
     fn downloaded_command(&mut self, id: &LanguageServerId) -> Result<String> {
         let name = id.as_ref();
         if let Some(command) = self.downloaded.get(name) {
-            if Path::new(command).is_file() {
+            if release_ready(Path::new(command)) {
                 return Ok(command.clone());
             }
         }
@@ -88,9 +103,12 @@ fn release_target(name: &str, os: zed::Os, arch: zed::Architecture) -> Option<&'
         ("ameba-ls", Linux, Aarch64) => "linux-musl-aarch64",
         ("ameba-ls", Linux, X8664) => "linux-musl-x86_64",
         ("ameba-ls", Windows, X8664) => "windows-msvc-x86_64",
-        ("microlite", Mac, Aarch64) => "aarch64-apple-darwin",
-        ("microlite", Linux, Aarch64) => "aarch64-unknown-linux-gnu",
-        ("microlite", Linux, X8664) => "x86_64-unknown-linux-gnu",
+        ("marmennill", Mac, Aarch64) => "arm64-apple-darwin",
+        ("marmennill", Linux, X8664) => "x86_64-unknown-linux-musl",
+        ("marmennill", Windows, X8664) => "x86_64-pc-windows-msvc",
+        ("microlite" | "opal", Mac, Aarch64) => "aarch64-apple-darwin",
+        ("microlite" | "opal", Linux, Aarch64) => "aarch64-unknown-linux-gnu",
+        ("microlite" | "opal", Linux, X8664) => "x86_64-unknown-linux-gnu",
         ("microlite", Windows, X8664) => "x86_64-pc-windows-msvc",
         _ => return None,
     })
@@ -102,9 +120,9 @@ fn asset_name(server: &str, tag: &str, target: &str) -> String {
     } else {
         "tar.gz"
     };
-    if server == "ameba-ls" {
+    if matches!(server, "ameba-ls" | "opal") {
         let version = tag.strip_prefix('v').unwrap_or(tag);
-        format!("ameba-ls-{version}-{target}.{suffix}")
+        format!("{server}-{version}-{target}.{suffix}")
     } else {
         format!("{server}-{target}.{suffix}")
     }
@@ -123,10 +141,7 @@ fn installed_releases(cache: &str, executable: &str) -> Vec<String> {
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let version = version(name.strip_prefix("release-")?)?;
-            entry
-                .path()
-                .join(executable)
-                .is_file()
+            release_ready(&entry.path().join(executable))
                 .then(|| (version, format!("{cache}/{name}")))
         })
         .collect();
@@ -148,6 +163,8 @@ fn install_release(
         match id.as_ref() {
             "ameba-ls" => "crystal-ameba/ameba-ls",
             "microlite" => "nobodywasishere/microlite",
+            "marmennill" => "marmenlind/marmennill",
+            "opal" => "TunkShif/opal-ls",
             _ => return Err("Unsupported language server".into()),
         },
         zed::GithubReleaseOptions {
@@ -160,7 +177,7 @@ fn install_release(
     let tag = release.version;
     version(&tag).ok_or_else(|| format!("Invalid {id} version: {tag}"))?;
     let dir = format!("{cache}/release-{tag}");
-    if Path::new(&dir).join(executable).is_file() {
+    if release_ready(&Path::new(&dir).join(executable)) {
         return Ok(dir);
     }
 
@@ -197,21 +214,65 @@ fn install_release(
     if let Err(error) = result {
         let _ = fs::remove_dir_all(&staging);
         // Another Zed instance may have installed the same release.
-        if !Path::new(&dir).join(executable).is_file() {
+        if !release_ready(&Path::new(&dir).join(executable)) {
             return Err(format!("Could not install {name}: {error}"));
         }
     }
     Ok(dir)
 }
 
-fn publish_release(staging: &Path, dir: &Path, executable: &str) -> std::io::Result<()> {
-    // A previous install may still contain debug files but no executable.
-    if dir.is_dir() && !dir.join(executable).exists() {
-        fs::rename(staging.join(executable), dir.join(executable))?;
-        let _ = fs::remove_dir_all(staging);
-        return Ok(());
+const MARMENNILL_WINDOWS: &str = "marmennill.exe";
+const DLL_LIST: &str = ".bundled-dlls";
+
+fn release_ready(binary: &Path) -> bool {
+    if !binary.is_file() {
+        return false;
     }
-    fs::rename(staging, dir)
+    if !binary.ends_with(MARMENNILL_WINDOWS) {
+        return true;
+    }
+    let Ok(dlls) = fs::read_to_string(binary.with_file_name(DLL_LIST)) else {
+        return false;
+    };
+    !dlls.is_empty() && dlls.lines().all(|dll| binary.with_file_name(dll).is_file())
+}
+
+fn publish_release(staging: &Path, dir: &Path, executable: &str) -> std::io::Result<()> {
+    let repair = dir.is_dir();
+    if executable == MARMENNILL_WINDOWS {
+        // DLL names include library versions and can change between releases.
+        let mut dlls = Vec::new();
+        for entry in fs::read_dir(staging)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.to_ascii_lowercase().ends_with(".dll") && entry.file_type()?.is_file() {
+                if repair && !dir.join(&name).is_file() {
+                    fs::rename(entry.path(), dir.join(&name))?;
+                }
+                dlls.push(name);
+            }
+        }
+        if dlls.is_empty() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                "Missing Marmennill DLLs",
+            ));
+        }
+        fs::write(staging.join(DLL_LIST), dlls.join("\n"))?;
+        if repair {
+            fs::rename(staging.join(DLL_LIST), dir.join(DLL_LIST))?;
+        }
+    }
+
+    if !repair {
+        return fs::rename(staging, dir);
+    }
+    // Leave existing files alone, including binaries in use by another window.
+    if !dir.join(executable).is_file() {
+        fs::rename(staging.join(executable), dir.join(executable))?;
+    }
+    let _ = fs::remove_dir_all(staging);
+    Ok(())
 }
 
 fn create_staging_dir(cache_dir: &str) -> Result<String> {
@@ -239,6 +300,35 @@ mod tests {
     };
 
     #[test]
+    fn optional_servers_require_explicit_arguments_before_lookup_or_download() {
+        for (name, arg) in [
+            ("marmennill", "--stdio"),
+            ("crystalino", "--stdio"),
+            ("opal", "lsp"),
+            ("clear-ls", "lsp"),
+        ] {
+            for args in [None, Some(vec![])] {
+                let disabled = resolve_command(
+                    name,
+                    || Ok(args),
+                    |_| panic!("unexpected lookup"),
+                    || panic!("unexpected download"),
+                );
+                assert!(matches!(disabled, Err(message) if message.contains("binary.arguments")));
+            }
+            let cmd = resolve_command(
+                name,
+                || Ok(Some(vec![arg.into()])),
+                |s| Some(s.to_owned()),
+                || panic!(),
+            )
+            .unwrap();
+            assert_eq!(cmd.command, name);
+            assert_eq!(cmd.args, [arg]);
+        }
+    }
+
+    #[test]
     fn repairs_incomplete_release() -> std::io::Result<()> {
         let root = std::env::temp_dir().join(format!("zed-crystal-test-{}", std::process::id()));
         fs::create_dir(&root)?;
@@ -247,10 +337,43 @@ mod tests {
         fs::create_dir(&dir)?;
         fs::write(dir.join("LICENSE"), "license")?;
         fs::create_dir(&staging)?;
-        fs::write(staging.join("ameba-ls"), "binary")?;
-        publish_release(&staging, &dir, "ameba-ls")?;
-        assert_eq!(fs::read_to_string(dir.join("ameba-ls"))?, "binary");
+        fs::write(staging.join("marmennill.exe"), "binary")?;
+        fs::write(staging.join("gc.dll"), "dependency")?;
+        publish_release(&staging, &dir, "marmennill.exe")?;
+        assert_eq!(fs::read_to_string(dir.join("gc.dll"))?, "dependency");
+        assert_eq!(fs::read_to_string(dir.join("marmennill.exe"))?, "binary");
         assert!(!staging.exists());
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn skips_and_repairs_releases_missing_a_bundled_dll() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("zed-crystal-dll-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let cache = root.to_str().unwrap();
+        let install = |dir: &Path| -> std::io::Result<()> {
+            let staging = root.join(".download");
+            fs::create_dir(&staging)?;
+            fs::write(staging.join(MARMENNILL_WINDOWS), "binary")?;
+            fs::write(staging.join("gc.dll"), "gc")?;
+            fs::write(staging.join("libcrypto-4-x64.dll"), "crypto")?;
+            publish_release(&staging, dir, MARMENNILL_WINDOWS)
+        };
+        let previous = root.join("release-v0.20.0");
+        let latest = root.join("release-v0.21.1");
+        let binary = latest.join(MARMENNILL_WINDOWS);
+        install(&previous)?;
+        install(&latest)?;
+        assert!(release_ready(&binary));
+        fs::remove_file(latest.join("gc.dll"))?;
+        assert!(!release_ready(&binary));
+        assert_eq!(
+            installed_releases(cache, MARMENNILL_WINDOWS),
+            [format!("{cache}/release-v0.20.0")]
+        );
+        install(&latest)?;
+        assert!(release_ready(&binary));
+        assert_eq!(installed_releases(cache, MARMENNILL_WINDOWS).len(), 2);
         fs::remove_dir_all(root)
     }
 
@@ -275,6 +398,28 @@ mod tests {
             let target = release_target("microlite", os, arch).unwrap();
             assert_eq!(asset_name("microlite", "v0.42.3", target), expected);
         }
+        for (os, arch, expected) in [
+            (Mac, Aarch64, "marmennill-arm64-apple-darwin.tar.gz"),
+            (Linux, X8664, "marmennill-x86_64-unknown-linux-musl.tar.gz"),
+            (Windows, X8664, "marmennill-x86_64-pc-windows-msvc.zip"),
+        ] {
+            let target = release_target("marmennill", os, arch).unwrap();
+            assert_eq!(asset_name("marmennill", "v0.21.1", target), expected);
+        }
+        for (os, arch, expected) in [
+            (Mac, Aarch64, "opal-0.29.6-aarch64-apple-darwin.tar.gz"),
+            (
+                Linux,
+                Aarch64,
+                "opal-0.29.6-aarch64-unknown-linux-gnu.tar.gz",
+            ),
+            (Linux, X8664, "opal-0.29.6-x86_64-unknown-linux-gnu.tar.gz"),
+        ] {
+            let target = release_target("opal", os, arch).unwrap();
+            assert_eq!(asset_name("opal", "v0.29.6", target), expected);
+        }
+        assert_eq!(release_target("marmennill", Linux, Aarch64), None);
+        assert_eq!(release_target("opal", Windows, X8664), None);
         assert_eq!(release_target("microlite", Mac, X8664), None);
         assert_eq!(release_target("ameba-ls", Windows, Aarch64), None);
     }
