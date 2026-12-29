@@ -52,10 +52,16 @@ Marmennill and Opal can invoke the Crystal compiler, which can execute project c
 ```json
 {
   "languages": {
-    "Crystal": { "language_servers": ["marmennill", "ameba-ls"] }
+    "Crystal": {
+      "language_servers": ["marmennill", "ameba-ls"]
+    }
   },
   "lsp": {
-    "marmennill": { "binary": { "arguments": ["--stdio", "--no-compile"] } }
+    "marmennill": {
+      "binary": {
+        "arguments": ["--stdio", "--no-compile"]
+      }
+    }
   }
 }
 ```
