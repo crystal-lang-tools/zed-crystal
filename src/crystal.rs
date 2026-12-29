@@ -300,6 +300,55 @@ mod tests {
     };
 
     #[test]
+    fn microlite_prefers_path_then_downloads() {
+        for local in [true, false] {
+            let cmd = resolve_command(
+                "microlite",
+                || panic!("unexpected settings lookup"),
+                |name| {
+                    assert_eq!(name, "microlite");
+                    local.then(|| "/bin/microlite".into())
+                },
+                || {
+                    assert!(!local);
+                    Ok("cached/microlite".into())
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                cmd.command,
+                if local {
+                    "/bin/microlite"
+                } else {
+                    "cached/microlite"
+                }
+            );
+            assert_eq!(cmd.args, ["--stdio"]);
+        }
+    }
+
+    #[test]
+    fn crystalline_never_launches_microlite() {
+        let cmd = resolve_command(
+            "crystalline",
+            || panic!("unexpected settings lookup"),
+            |name| Some(format!("/bin/{name}")),
+            || panic!(),
+        )
+        .unwrap();
+        assert_eq!(cmd.command, "/bin/crystalline");
+        assert!(cmd.args.is_empty());
+
+        let missing = resolve_command(
+            "crystalline",
+            || panic!("unexpected settings lookup"),
+            |name| (name == "microlite").then(|| "/bin/microlite".into()),
+            || panic!("Crystalline is installed manually"),
+        );
+        assert!(matches!(missing, Err(message) if message.contains("install crystalline")));
+    }
+
+    #[test]
     fn optional_servers_require_explicit_arguments_before_lookup_or_download() {
         for (name, arg) in [
             ("marmennill", "--stdio"),

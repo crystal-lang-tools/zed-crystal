@@ -17,6 +17,7 @@ repository = "https://github.com/crystal-lang-tools/tree-sitter-ecr"
 [language_servers.crystalline]
 languages = ["Crystal"]
 name = "crystalline"
+opt_in_languages = ["Crystal"]
 
 [language_servers.liger]
 languages = ["Crystal"]
@@ -26,7 +27,6 @@ opt_in_languages = ["Crystal"]
 [language_servers.microlite]
 languages = ["Crystal", "ECR"]
 name = "microlite"
-opt_in_languages = ["Crystal", "ECR"]
 
 [language_servers.marmennill]
 languages = ["Crystal"]
